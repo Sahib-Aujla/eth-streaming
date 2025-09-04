@@ -11,8 +11,12 @@ contract EthStreaming {
     event AddStream(address recipient, uint256 cap);
     event Withdraw(address recipient, uint256 amount);
 
+    uint256 private immutable i_unlockTime;
     // Constructor
-    constructor(uint256 _unlockTime) { }
+
+    constructor(uint256 _unlockTime) {
+        i_unlockTime = _unlockTime;
+    }
 
     // Function to receive ETH
     receive() external payable { }
