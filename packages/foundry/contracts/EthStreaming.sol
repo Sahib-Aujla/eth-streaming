@@ -12,6 +12,8 @@ contract EthStreaming is Ownable {
     error EthStreaming__InsufficientFunds();
     error EthStreaming__CannotWithdrawMoreThanCap();
     error EthStreaming__EthTransferFailure(address);
+    error EthStreaming__InsufficientAmountUnlocked();
+    error EthStreaming__FundsLocked();
     // Events
 
     event AddStream(address recipient, uint256 cap);
@@ -20,14 +22,12 @@ contract EthStreaming is Ownable {
     struct Stream {
         uint256 cap;
         uint256 lastWithdrawnTime;
+        uint256 withdrawn;
         bool activeStream;
     }
 
     uint256 private immutable i_unlockTime;
     mapping(address => Stream) private streams;
-
-    // A Struct required to track an address with timestamp, the amount they can withdraw total withdrawn amount till now
-    // Constructor
 
     constructor(uint256 _unlockTime) Ownable(msg.sender) {
         i_unlockTime = _unlockTime;
@@ -39,38 +39,48 @@ contract EthStreaming is Ownable {
     // Function to add a stream
     function addStream(address recipient, uint256 cap) external onlyOwner {
         if (!streams[recipient].activeStream) {
-            streams[recipient] = Stream(cap, block.timestamp, true);
+            streams[recipient] = Stream(cap, 0, 0, true);
         }
-        Stream storage s = streams[recipient];
-        s.cap = cap;
+        streams[recipient].cap = cap;
         emit AddStream(recipient, cap);
     }
 
-    // Function to withdraw ETH
     function withdraw(uint256 amount) external {
+        Stream storage s = streams[msg.sender];
+        if (!s.activeStream) revert EthStreaming__InvalidAccount(msg.sender);
         if (address(this).balance < amount) {
             revert EthStreaming__InsufficientFunds();
         }
-        if (!streams[msg.sender].activeStream) {
-            revert EthStreaming__InvalidAccount(msg.sender);
+        if (s.cap < amount) revert EthStreaming__CannotWithdrawMoreThanCap();
+
+        // compute unlocked in this cycle
+        uint256 timeElapsed = block.timestamp - s.lastWithdrawnTime;
+        // money unlocked till now
+        uint256 unlocked = (timeElapsed * s.cap) / i_unlockTime;
+        // add any leftover (cap - withdrawn) if previous unlocked was not used fully
+        //money available after previous withdrawls
+        uint256 available = unlocked - s.withdrawn;
+        if (available + s.withdrawn > s.cap) {
+            available = s.cap - s.withdrawn;
+        } else {
+            available = unlocked - s.withdrawn;
         }
-        Stream storage s = streams[msg.sender];
-        if (s.cap < amount) {
-            revert EthStreaming__CannotWithdrawMoreThanCap();
+
+        if (amount > available) {
+            revert EthStreaming__InsufficientAmountUnlocked();
         }
-        //happy path scenario
-        //calculate if they can withdraw amount
-        uint256 unlockTime = s.lastWithdrawnTime + i_unlockTime;
-        uint256 timeElapsed = unlockTime - s.lastWithdrawnTime;
-        // uint amountToWithdraw=(timeElapsed*s.cap)/unlockTime;
-        // if(amount>amountToWithdraw){
-        //     revert EthStreaming__InsufficientAmountUnlocked();
-        // }
-        s.lastWithdrawnTime = block.timestamp;
+
+        // update withdrawn
+        s.withdrawn += amount;
+
+        // reset when all the money is withdrawn during the cycle and next cycle starts then
+        if (s.withdrawn >= s.cap) {
+            s.lastWithdrawnTime = block.timestamp;
+            s.withdrawn = 0;
+        }
+
         (bool success,) = payable(msg.sender).call{ value: amount }("");
-        if (!success) {
-            revert EthStreaming__EthTransferFailure(msg.sender);
-        }
+        if (!success) revert EthStreaming__EthTransferFailure(msg.sender);
 
         emit Withdraw(msg.sender, amount);
     }
