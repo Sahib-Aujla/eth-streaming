@@ -12,18 +12,34 @@ contract EthStreaming is Ownable {
     event AddStream(address recipient, uint256 cap);
     event Withdraw(address recipient, uint256 amount);
 
-    uint256 private immutable i_unlockTime;
+    struct Stream {
+        uint256 cap;
+        uint256 lastWithdrawnTime;
+        bool activeStream;
+    }
 
+    uint256 private immutable i_unlockTime;
+    mapping(address => Stream) private streams;
+
+    // A Struct required to track an address with timestamp, the amount they can withdraw total withdrawn amount till now
     // Constructor
+
     constructor(uint256 _unlockTime) Ownable(msg.sender) {
         i_unlockTime = _unlockTime;
     }
 
-    // Function to receive ETH
+    // Function to receive ETH and anyone can pay
     receive() external payable { }
 
     // Function to add a stream
-    function addStream(address recipient, uint256 cap) external { }
+    function addStream(address recipient, uint256 cap) external onlyOwner {
+        if (!streams[recipient].activeStream) {
+            streams[recipient] = Stream(cap, block.timestamp, true);
+        }
+        Stream storage s = streams[recipient];
+        s.cap = cap;
+        emit AddStream(recipient, cap);
+    }
 
     // Function to withdraw ETH
     function withdraw(uint256 amount) external { }
