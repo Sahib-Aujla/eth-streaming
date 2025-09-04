@@ -8,7 +8,12 @@ import { Ownable } from "../lib/openzeppelin-contracts/contracts/access/Ownable.
 // Good luck!
 
 contract EthStreaming is Ownable {
+    error EthStreaming__InvalidAccount(address);
+    error EthStreaming__InsufficientFunds();
+    error EthStreaming__CannotWithdrawMoreThanCap();
+    error EthStreaming__EthTransferFailure(address);
     // Events
+
     event AddStream(address recipient, uint256 cap);
     event Withdraw(address recipient, uint256 amount);
 
@@ -42,5 +47,31 @@ contract EthStreaming is Ownable {
     }
 
     // Function to withdraw ETH
-    function withdraw(uint256 amount) external { }
+    function withdraw(uint256 amount) external {
+        if (address(this).balance < amount) {
+            revert EthStreaming__InsufficientFunds();
+        }
+        if (!streams[msg.sender].activeStream) {
+            revert EthStreaming__InvalidAccount(msg.sender);
+        }
+        Stream storage s = streams[msg.sender];
+        if (s.cap < amount) {
+            revert EthStreaming__CannotWithdrawMoreThanCap();
+        }
+        //happy path scenario
+        //calculate if they can withdraw amount
+        uint256 unlockTime = s.lastWithdrawnTime + i_unlockTime;
+        uint256 timeElapsed = unlockTime - s.lastWithdrawnTime;
+        // uint amountToWithdraw=(timeElapsed*s.cap)/unlockTime;
+        // if(amount>amountToWithdraw){
+        //     revert EthStreaming__InsufficientAmountUnlocked();
+        // }
+        s.lastWithdrawnTime = block.timestamp;
+        (bool success,) = payable(msg.sender).call{ value: amount }("");
+        if (!success) {
+            revert EthStreaming__EthTransferFailure(msg.sender);
+        }
+
+        emit Withdraw(msg.sender, amount);
+    }
 }
